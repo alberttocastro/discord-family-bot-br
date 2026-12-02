@@ -13,14 +13,25 @@ export interface GoogleSyncResult {
   message?: string;
 }
 
+export interface GoogleClientsOverride {
+  sheetsClient?: sheets_v4.Sheets;
+  driveClient?: drive_v3.Drive;
+}
+
 export class GoogleDriveService {
   private config: Config;
   private sheetsClient?: sheets_v4.Sheets;
   private driveClient?: drive_v3.Drive;
+  private sheetEnsured = false;
 
-  constructor(customConfig?: Config) {
+  constructor(customConfig?: Config, customClients?: GoogleClientsOverride) {
     this.config = customConfig || globalConfig;
-    this.initializeClients();
+    if (customClients) {
+      this.sheetsClient = customClients.sheetsClient;
+      this.driveClient = customClients.driveClient;
+    } else {
+      this.initializeClients();
+    }
   }
 
   private initializeClients(): void {
@@ -115,6 +126,32 @@ export class GoogleDriveService {
   }
 
   /**
+   * Garante que a aba informada exista na planilha do Google Sheets.
+   */
+  private async ensureSheetExists(spreadsheetId: string, sheetName: string): Promise<void> {
+    if (this.sheetEnsured || !this.sheetsClient) return;
+
+    try {
+      const meta = await this.sheetsClient.spreadsheets.get({ spreadsheetId });
+      const existingTitles = (meta.data.sheets || [])
+        .map((s) => s.properties?.title)
+        .filter((t): t is string => Boolean(t));
+
+      if (!existingTitles.includes(sheetName)) {
+        await this.sheetsClient.spreadsheets.batchUpdate({
+          spreadsheetId,
+          requestBody: {
+            requests: [{ addSheet: { properties: { title: sheetName } } }],
+          },
+        });
+      }
+      this.sheetEnsured = true;
+    } catch (error) {
+      console.warn(`[GoogleDriveService] Não foi possível verificar/criar aba "${sheetName}":`, error);
+    }
+  }
+
+  /**
    * Insere cabeçalho e cada item da nota como uma linha na planilha do Google Sheets.
    */
   private async appendItemsToSheet(
@@ -124,6 +161,7 @@ export class GoogleDriveService {
     if (!this.sheetsClient) return;
 
     const sheetName = "Notas Fiscais";
+    await this.ensureSheetExists(spreadsheetId, sheetName);
     const dateFormatted = invoice.issuedAt
       ? invoice.issuedAt.toLocaleDateString("pt-BR")
       : new Date().toLocaleDateString("pt-BR");
