@@ -349,6 +349,25 @@ describe("Slash Commands Registry & Deploy Script", () => {
       expect(response?.content).toContain("URL válida de NFC-e");
     });
 
+    it("deve bloquear URLs internas, de metadata ou fora de domínios SEFAZ (anti-SSRF)", async () => {
+      const { MessageRouter } = await import("../routing/router.js");
+      const { executeCommandHttp } = await import("./index.js");
+      const router = new MessageRouter();
+
+      const blockedUrls = [
+        "http://169.254.169.254/computeMetadata/v1/",
+        "http://localhost:8080/healthz",
+        "http://127.0.0.1:8080/ready",
+        "https://example.com/sefaz",
+      ];
+
+      // Nota: example.com/sefaz tem 'sefaz' no path, mas não no hostname!
+      for (const url of blockedUrls) {
+        const res = await executeCommandHttp("nfce", router, { url });
+        expect(res?.content).toContain("URL não permitida");
+      }
+    });
+
     it("deve fazer parsing da NFC-e, sincronizar com Google Drive/Sheets e retornar embed completo", async () => {
       const { MessageRouter } = await import("../routing/router.js");
       const { executeCommandHttp } = await import("./index.js");

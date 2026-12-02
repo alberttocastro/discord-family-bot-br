@@ -3,6 +3,7 @@ import { Command, CommandContext } from "./index.js";
 import { SefazParser } from "../services/sefazParser.js";
 import { GoogleDriveService } from "../services/googleDriveService.js";
 import { buildInvoiceEmbed } from "../handlers/domain/notasFiscaisHandler.js";
+import { createInteractionResponder, validateSefazUrl } from "./interactionHelper.js";
 
 /**
  * Slash Command /nfce para processar uma NFC-e da SEFAZ e salvar no Google Drive e Sheets.
@@ -20,23 +21,11 @@ export const nfceCommand: Command = {
     ),
 
   async execute(interaction, context: CommandContext) {
-    if (interaction.deferReply) {
-      await interaction.deferReply();
-    }
+    const respond = await createInteractionResponder(interaction);
+    const validation = validateSefazUrl(interaction.options.getString("url", true));
 
-    const respond = async (payload: any) => {
-      if (interaction.deferred || interaction.replied) {
-        return interaction.editReply(payload);
-      }
-      return interaction.reply(payload);
-    };
-
-    const url = interaction.options.getString("url", true)?.trim();
-    if (!url || (!url.startsWith("http://") && !url.startsWith("https://"))) {
-      await respond({
-        content:
-          "⚠️ Por favor, forneça uma URL válida de NFC-e começando com `http://` ou `https://`.",
-      });
+    if (!validation.valid) {
+      await respond({ content: validation.error });
       return;
     }
 
@@ -46,7 +35,7 @@ export const nfceCommand: Command = {
       const parser = context.parser || new SefazParser();
       const driveService = context.driveService || new GoogleDriveService();
 
-      const invoice = await parser.parseUrl(url);
+      const invoice = await parser.parseUrl(validation.url);
       const syncResult = await driveService.syncInvoice(invoice);
       const embed = buildInvoiceEmbed(invoice, syncResult, author);
 
