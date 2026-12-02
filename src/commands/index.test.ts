@@ -337,5 +337,94 @@ describe("Slash Commands Registry & Deploy Script", () => {
       expect(finRes?.embeds?.[0].title).toContain("Finalização da Lista");
     });
   });
+
+  describe("Comando /nfce", () => {
+    it("deve rejeitar URL inválida sem prefixo http/https", async () => {
+      const { MessageRouter } = await import("../routing/router.js");
+      const { executeCommandHttp } = await import("./index.js");
+      const router = new MessageRouter();
+
+      const response = await executeCommandHttp("nfce", router, { url: "invalido" });
+
+      expect(response?.content).toContain("URL válida de NFC-e");
+    });
+
+    it("deve fazer parsing da NFC-e, sincronizar com Google Drive/Sheets e retornar embed completo", async () => {
+      const { MessageRouter } = await import("../routing/router.js");
+      const { executeCommandHttp } = await import("./index.js");
+      const { SefazParser } = await import("../services/sefazParser.js");
+      const { GoogleDriveService } = await import("../services/googleDriveService.js");
+
+      const router = new MessageRouter();
+      const mockParser = new SefazParser();
+      vi.spyOn(mockParser, "parseUrl").mockResolvedValue({
+        establishmentName: "Supermercado Bahia",
+        cnpj: "12.345.678/0001-99",
+        issuedAt: new Date("2026-12-01T12:00:00Z"),
+        totalAmount: 89.9,
+        itemsCount: 1,
+        items: [
+          {
+            name: "ARROZ 5KG",
+            quantity: 2,
+            unit: "UN",
+            unitPrice: 44.95,
+            totalPrice: 89.9,
+          },
+        ],
+      });
+
+      const mockDriveService = new GoogleDriveService({
+        NODE_ENV: "test",
+        PORT: 8080,
+        DISCORD_TOKEN: "dummy",
+      });
+      const syncSpy = vi.spyOn(mockDriveService, "syncInvoice").mockResolvedValue({
+        sheetAppended: true,
+        fileCreated: true,
+        fileId: "file-99",
+        fileUrl: "https://drive.google.com/file/d/file-99/view",
+        rowsAdded: 1,
+        isSimulated: false,
+      });
+
+      const response = await executeCommandHttp(
+        "nfce",
+        router,
+        { url: "https://nfe.sefaz.ba.gov.br/portal/nfce/qrcode.aspx?p=123", author: "Albertto" },
+        mockParser,
+        undefined,
+        mockDriveService
+      );
+
+      expect(syncSpy).toHaveBeenCalledTimes(1);
+      expect(response?.embeds?.length).toBe(1);
+      const embed = response?.embeds?.[0];
+      expect(embed.title).toContain("Nota Fiscal Processada com Sucesso");
+      expect(embed.fields.some((f: any) => f.name.includes("Armazenamento") && f.value.includes("Planilha Google Sheets atualizada"))).toBe(true);
+      expect(embed.fields.some((f: any) => f.name.includes("Armazenamento") && f.value.includes("Comprovante salvo no Drive"))).toBe(true);
+      expect(embed.footer?.text).toContain("Albertto");
+    });
+
+    it("deve retornar mensagem amigável caso o parsing falhe", async () => {
+      const { MessageRouter } = await import("../routing/router.js");
+      const { executeCommandHttp } = await import("./index.js");
+      const { SefazParser } = await import("../services/sefazParser.js");
+
+      const router = new MessageRouter();
+      const mockParser = new SefazParser();
+      vi.spyOn(mockParser, "parseUrl").mockRejectedValue(new Error("SEFAZ-BA indisponível"));
+
+      const response = await executeCommandHttp(
+        "nfce",
+        router,
+        { url: "https://nfe.sefaz.ba.gov.br/erro" },
+        mockParser
+      );
+
+      expect(response?.content).toContain("Falha ao processar a Nota Fiscal");
+      expect(response?.content).toContain("SEFAZ-BA indisponível");
+    });
+  });
 });
 

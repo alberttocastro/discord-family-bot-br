@@ -7,12 +7,15 @@ import {
 import { Config } from "../config/index.js";
 import { MessageRouter } from "../routing/router.js";
 import { SefazParser } from "../services/sefazParser.js";
+import { GoogleDriveService } from "../services/googleDriveService.js";
 import { ComprasService } from "../services/compras/comprasService.js";
 import { comprasCommand } from "./comprasCommand.js";
+import { nfceCommand } from "./nfceCommand.js";
 
 export interface CommandContext {
   router: MessageRouter;
   parser?: SefazParser;
+  driveService?: GoogleDriveService;
   comprasService?: ComprasService;
 }
 
@@ -192,6 +195,7 @@ export const commands: Command[] = [
   pingCommand,
   statusCommand,
   testarNotaCommand,
+  nfceCommand,
   comprasCommand,
 ];
 
@@ -210,7 +214,8 @@ export async function executeCommandHttp(
   router: MessageRouter,
   _options: Record<string, any> | any[] = {},
   parser?: SefazParser,
-  comprasService?: ComprasService
+  comprasService?: ComprasService,
+  driveService?: GoogleDriveService
 ): Promise<CommandHttpResponse | null> {
   const command = commands.find((cmd) => cmd.data.name === commandName);
   if (!command) {
@@ -308,7 +313,7 @@ export async function executeCommandHttp(
     },
   } as unknown as ChatInputCommandInteraction;
 
-  await command.execute(simulatedInteraction, { router, parser, comprasService });
+  await command.execute(simulatedInteraction, { router, parser, driveService, comprasService });
   return finalResponse;
 }
 
