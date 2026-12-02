@@ -22,6 +22,7 @@ export class GoogleDriveService {
   private config: Config;
   private sheetsClient?: sheets_v4.Sheets;
   private driveClient?: drive_v3.Drive;
+  private sheetEnsured = false;
 
   constructor(customConfig?: Config, customClients?: GoogleClientsOverride) {
     this.config = customConfig || globalConfig;
@@ -128,7 +129,7 @@ export class GoogleDriveService {
    * Garante que a aba informada exista na planilha do Google Sheets.
    */
   private async ensureSheetExists(spreadsheetId: string, sheetName: string): Promise<void> {
-    if (!this.sheetsClient) return;
+    if (this.sheetEnsured || !this.sheetsClient) return;
 
     try {
       const meta = await this.sheetsClient.spreadsheets.get({ spreadsheetId });
@@ -144,6 +145,7 @@ export class GoogleDriveService {
           },
         });
       }
+      this.sheetEnsured = true;
     } catch (error) {
       console.warn(`[GoogleDriveService] Não foi possível verificar/criar aba "${sheetName}":`, error);
     }
