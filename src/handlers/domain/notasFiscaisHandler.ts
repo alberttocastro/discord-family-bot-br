@@ -1,8 +1,88 @@
 import { ChannelHandler, MessageContext } from "../../routing/types.js";
 import { config } from "../../config/index.js";
-import { SefazParser } from "../../services/sefazParser.js";
-import { GoogleDriveService } from "../../services/googleDriveService.js";
+import { InvoiceData, SefazParser } from "../../services/sefazParser.js";
+import { GoogleDriveService, GoogleSyncResult } from "../../services/googleDriveService.js";
 import { EmbedBuilder } from "discord.js";
+
+/**
+ * Constrói o Embed padrão de resumo de Nota Fiscal processada e sincronizada.
+ */
+export function buildInvoiceEmbed(
+  invoice: InvoiceData,
+  syncResult: GoogleSyncResult,
+  authorUsername: string
+): EmbedBuilder {
+  const { itemsText } = SefazParser.formatItemsPreview(invoice.items, 900);
+
+  let driveStatusText = "";
+  if (syncResult.isSimulated) {
+    driveStatusText = "ℹ️ *Google Drive/Sheets não configurado em .env (modo offline)*";
+  } else {
+    const parts: string[] = [];
+    if (syncResult.sheetAppended) parts.push("📊 Planilha Google Sheets atualizada");
+    if (syncResult.fileCreated) {
+      parts.push(
+        syncResult.fileUrl
+          ? `📁 [Comprovante salvo no Drive](${syncResult.fileUrl})`
+          : "📁 Comprovante salvo no Google Drive"
+      );
+    }
+    driveStatusText = parts.length > 0 ? parts.join("\n") : "⚠️ Nenhuma sincronização realizada";
+  }
+
+  const embed = new EmbedBuilder()
+    .setTitle("🧾 Nota Fiscal Processada com Sucesso!")
+    .setColor(0x2ecc71)
+    .addFields(
+      {
+        name: "🏪 Estabelecimento",
+        value: invoice.establishmentName || "Não identificado",
+        inline: true,
+      },
+      {
+        name: "💰 Total da Nota",
+        value: `**R$ ${invoice.totalAmount.toFixed(2)}**`,
+        inline: true,
+      },
+      {
+        name: "🔢 Total de Itens",
+        value:
+          invoice.totalUnitsCount && invoice.totalUnitsCount !== invoice.itemsCount
+            ? `${invoice.itemsCount} produtos (${invoice.totalUnitsCount} unid.)`
+            : `${invoice.itemsCount} produto(s)`,
+        inline: true,
+      }
+    );
+
+  if (invoice.cnpj) {
+    embed.addFields({ name: "📄 CNPJ", value: invoice.cnpj, inline: true });
+  }
+
+  if (invoice.issuedAt) {
+    embed.addFields({
+      name: "📅 Emissão",
+      value: invoice.issuedAt.toLocaleDateString("pt-BR"),
+      inline: true,
+    });
+  }
+
+  embed.addFields({
+    name: `🛒 Itens Comprados (${invoice.items.length})`,
+    value: itemsText || "Nenhum item discriminado.",
+  });
+
+  embed.addFields({
+    name: "☁️ Armazenamento",
+    value: driveStatusText,
+  });
+
+  embed.setFooter({
+    text: `Enviado por ${authorUsername}`,
+  });
+  embed.setTimestamp();
+
+  return embed;
+}
 
 export class NotasFiscaisHandler implements ChannelHandler {
   public readonly name = "NotasFiscaisHandler";
@@ -54,77 +134,8 @@ export class NotasFiscaisHandler implements ChannelHandler {
       // 2. Persistência no Google Sheets / Drive
       const syncResult = await this.driveService.syncInvoice(invoice);
 
-      // 3. Monta resumo dos itens respeitando rigorosamente o limite de caracteres do embed
-      const { itemsText } = SefazParser.formatItemsPreview(invoice.items, 900);
-
-      // 4. Formata status do Google Drive / Sheets
-      let driveStatusText = "";
-      if (syncResult.isSimulated) {
-        driveStatusText = "ℹ️ *Google Drive/Sheets não configurado em .env (modo offline)*";
-      } else {
-        const parts: string[] = [];
-        if (syncResult.sheetAppended) parts.push("📊 Planilha Google Sheets atualizada");
-        if (syncResult.fileCreated) {
-          parts.push(
-            syncResult.fileUrl
-              ? `📁 [Comprovante salvo no Drive](${syncResult.fileUrl})`
-              : "📁 Comprovante salvo no Google Drive"
-          );
-        }
-        driveStatusText = parts.length > 0 ? parts.join("\n") : "⚠️ Nenhuma sincronização realizada";
-      }
-
-      // 5. Criação do Embed do Discord
-      const embed = new EmbedBuilder()
-        .setTitle("🧾 Nota Fiscal Processada com Sucesso!")
-        .setColor(0x2ecc71)
-        .addFields(
-          {
-            name: "🏪 Estabelecimento",
-            value: invoice.establishmentName || "Não identificado",
-            inline: true,
-          },
-          {
-            name: "💰 Total da Nota",
-            value: `**R$ ${invoice.totalAmount.toFixed(2)}**`,
-            inline: true,
-          },
-          {
-            name: "🔢 Total de Itens",
-            value:
-              invoice.totalUnitsCount && invoice.totalUnitsCount !== invoice.itemsCount
-                ? `${invoice.itemsCount} produtos (${invoice.totalUnitsCount} unid.)`
-                : `${invoice.itemsCount} produto(s)`,
-            inline: true,
-          }
-        );
-
-      if (invoice.cnpj) {
-        embed.addFields({ name: "📄 CNPJ", value: invoice.cnpj, inline: true });
-      }
-
-      if (invoice.issuedAt) {
-        embed.addFields({
-          name: "📅 Emissão",
-          value: invoice.issuedAt.toLocaleDateString("pt-BR"),
-          inline: true,
-        });
-      }
-
-      embed.addFields({
-        name: `🛒 Itens Comprados (${invoice.items.length})`,
-        value: itemsText || "Nenhum item discriminado.",
-      });
-
-      embed.addFields({
-        name: "☁️ Armazenamento",
-        value: driveStatusText,
-      });
-
-      embed.setFooter({
-        text: `Enviado por ${context.authorUsername}`,
-      });
-      embed.setTimestamp();
+      // 3. Criação do Embed do Discord
+      const embed = buildInvoiceEmbed(invoice, syncResult, context.authorUsername);
 
       // Atualiza reação para concluído
       try {
