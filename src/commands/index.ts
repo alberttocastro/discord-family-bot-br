@@ -11,6 +11,7 @@ import { GoogleDriveService } from "../services/googleDriveService.js";
 import { ComprasService } from "../services/compras/comprasService.js";
 import { comprasCommand } from "./comprasCommand.js";
 import { nfceCommand } from "./nfceCommand.js";
+import { carroCommand } from "./carroCommand.js";
 import { createInteractionResponder, validateSefazUrl } from "./interactionHelper.js";
 
 export interface CommandContext {
@@ -188,6 +189,7 @@ export const commands: Command[] = [
   testarNotaCommand,
   nfceCommand,
   comprasCommand,
+  carroCommand,
 ];
 
 export interface CommandHttpResponse {
