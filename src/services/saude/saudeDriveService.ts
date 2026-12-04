@@ -83,6 +83,8 @@ export class SaudeDriveService {
     const download = await axios.get<ArrayBuffer>(input.url, {
       responseType: "arraybuffer",
       timeout: 15000,
+      maxContentLength: 25 * 1024 * 1024,
+      maxBodyLength: 25 * 1024 * 1024,
     });
 
     const buffer = Buffer.from(download.data);

@@ -15,15 +15,24 @@ export function parseHealthDate(input: string): Date {
   );
   if (brDateTimeMatch) {
     const [, dd, mm, yyyy, hh, min] = brDateTimeMatch;
-    const day = Number(dd);
-    const month = Number(mm) - 1;
-    const year = Number(yyyy);
-    const hour = hh ? Number(hh) : 9;
-    const minute = min ? Number(min) : 0;
-    const parsed = new Date(year, month, day, hour, minute, 0, 0);
+    const hour = hh || "09";
+    const minute = min || "00";
+    // Usa offset explícito de America/Bahia (-03:00) para manter horário consistente em containers UTC (Cloud Run)
+    const parsed = new Date(`${yyyy}-${mm}-${dd}T${hour}:${minute}:00-03:00`);
     if (!isNaN(parsed.getTime())) {
-      return parsed;
+      // Verifica se não houve rollover de data (ex: 31/02 virando março)
+      const checkUtc = new Date(parsed.getTime() - 3 * 60 * 60 * 1000);
+      if (
+        checkUtc.getUTCFullYear() === Number(yyyy) &&
+        checkUtc.getUTCMonth() === Number(mm) - 1 &&
+        checkUtc.getUTCDate() === Number(dd)
+      ) {
+        return parsed;
+      }
     }
+    throw new Error(
+      "Data inválida. Use o formato `DD/MM/AAAA` ou `DD/MM/AAAA HH:mm` (ex: `15/12/2026 14:30`)."
+    );
   }
 
   const isoParsed = new Date(trimmed);

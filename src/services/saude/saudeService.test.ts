@@ -6,14 +6,11 @@ import { GoogleCalendarService } from "../googleCalendarService.js";
 import { Config } from "../../config/index.js";
 
 describe("SaudeService", () => {
-  it("deve interpretar datas no formato BR e rejeitar datas inválidas", () => {
+  it("deve interpretar datas no formato BR com offset -03:00 e rejeitar datas inválidas", () => {
     const dt = parseHealthDate("20/12/2026 14:30");
-    expect(dt.getFullYear()).toBe(2026);
-    expect(dt.getMonth()).toBe(11);
-    expect(dt.getDate()).toBe(20);
-    expect(dt.getHours()).toBe(14);
-    expect(dt.getMinutes()).toBe(30);
+    expect(dt.toISOString()).toBe("2026-12-20T17:30:00.000Z");
 
+    expect(() => parseHealthDate("31/02/2026")).toThrow("Data inválida");
     expect(() => parseHealthDate("data-invalida")).toThrow("Data inválida");
   });
 
