@@ -223,6 +223,22 @@ describe("HTTP Server (100% HTTP / Serverless / Probes)", () => {
       expect(response.body.success).toBe(true);
       expect(response.body.job).toBe("alerta-boletos");
     });
+
+    it("deve avaliar alertas preventivos em POST /api/cron/carro-manutencao", async () => {
+      const router = new MessageRouter();
+      const app = createHttpServer(router, mockConfig);
+
+      const response = await request(app)
+        .post("/api/cron/carro-manutencao")
+        .set("Authorization", "Bearer test-secret");
+
+      expect(response.status).toBe(200);
+      expect(response.body.success).toBe(true);
+      expect(response.body.job).toBe("carro-manutencao");
+      expect(typeof response.body.currentKm).toBe("number");
+      expect(typeof response.body.alertsCount).toBe("number");
+      expect(Array.isArray(response.body.alerts)).toBe(true);
+    });
   });
 
   describe("Interactions Type 3 (Discord Components: Botões e Select Menus)", () => {

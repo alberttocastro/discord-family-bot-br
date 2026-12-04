@@ -8,6 +8,7 @@ import { executeCommandHttp, commands } from "../commands/index.js";
 import { verifyDiscordSignature } from "./discordSecurity.js";
 import { DiscordWebhookService } from "../services/discordWebhookService.js";
 import { ComprasService } from "../services/compras/comprasService.js";
+import { CarroService } from "../services/carro/carroService.js";
 
 // Extende a tipagem de Request para carregar o buffer bruto do corpo
 interface AuthenticatedRequest extends Request {
@@ -424,7 +425,7 @@ export function createHttpServer(
   // =========================================================================
   // 4. Endpoint para Cron Triggers (Google Cloud Scheduler)
   // =========================================================================
-  app.post("/api/cron/:job", (req: Request, res: Response) => {
+  app.post("/api/cron/:job", async (req: Request, res: Response) => {
     const authHeader = req.headers.authorization;
     if (config.CRON_SECRET) {
       const expected = `Bearer ${config.CRON_SECRET}`;
@@ -436,6 +437,20 @@ export function createHttpServer(
 
     const { job } = req.params;
     console.log(`[CloudScheduler] Trigger recebido para o job: ${job}`);
+
+    if (job === "carro-manutencao") {
+      const carroService = new CarroService();
+      const result = await carroService.evaluateMaintenanceAlerts();
+      res.status(200).json({
+        success: true,
+        job,
+        currentKm: result.currentKm,
+        alertsCount: result.alerts.length,
+        alerts: result.alerts,
+        triggeredAt: new Date().toISOString(),
+      });
+      return;
+    }
 
     res.status(200).json({
       success: true,
