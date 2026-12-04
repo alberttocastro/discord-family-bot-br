@@ -1,13 +1,11 @@
-import { google, sheets_v4 } from "googleapis";
+import { sheets_v4 } from "googleapis";
 import { Config, config as globalConfig } from "../../config/index.js";
-import { SefazParser } from "../sefazParser.js";
+import {
+  createGoogleSheetsClient,
+  ensureSheetsWithHeaders,
+  parseSheetNumber,
+} from "../googleSheetsHelper.js";
 import { UtilityReading, UtilityType } from "./types.js";
-
-function parseSheetNumber(val: unknown): number {
-  if (typeof val === "number") return isNaN(val) ? 0 : val;
-  if (val === null || val === undefined) return 0;
-  return SefazParser.parsePtBrNumber(String(val));
-}
 
 export interface IConsumoRepository {
   getReadings(type?: UtilityType): Promise<UtilityReading[]>;
@@ -39,33 +37,8 @@ export class GoogleSheetsConsumoRepository implements IConsumoRepository {
   constructor(customConfig?: Config, customClient?: sheets_v4.Sheets) {
     this.config = customConfig || globalConfig;
     this.spreadsheetId = this.config.GOOGLE_SHEETS_SPREADSHEET_ID;
-
-    if (customClient) {
-      this.sheetsClient = customClient;
-    } else {
-      this.initializeClient();
-    }
-  }
-
-  private initializeClient(): void {
-    const email = this.config.GOOGLE_SERVICE_ACCOUNT_EMAIL;
-    const rawKey = this.config.GOOGLE_PRIVATE_KEY;
-
-    if (!email || !rawKey || !this.spreadsheetId) {
-      return;
-    }
-
-    try {
-      const privateKey = rawKey.replace(/\\n/g, "\n");
-      const auth = new google.auth.JWT({
-        email,
-        key: privateKey,
-        scopes: ["https://www.googleapis.com/auth/spreadsheets"],
-      });
-      this.sheetsClient = google.sheets({ version: "v4", auth });
-    } catch (error) {
-      console.error("[GoogleSheetsConsumoRepository] Falha ao autenticar:", error);
-    }
+    this.sheetsClient =
+      customClient || createGoogleSheetsClient(this.config, this.spreadsheetId);
   }
 
   public isConfigured(): boolean {
@@ -74,58 +47,23 @@ export class GoogleSheetsConsumoRepository implements IConsumoRepository {
 
   private async ensureSheetExists(): Promise<void> {
     if (this.sheetEnsured || !this.sheetsClient || !this.spreadsheetId) return;
-
-    try {
-      const meta = await this.sheetsClient.spreadsheets.get({
-        spreadsheetId: this.spreadsheetId,
-      });
-      const existing = (meta.data.sheets || [])
-        .map((s) => s.properties?.title)
-        .filter((t): t is string => Boolean(t));
-
-      if (!existing.includes(GoogleSheetsConsumoRepository.SHEET_NAME)) {
-        await this.sheetsClient.spreadsheets.batchUpdate({
-          spreadsheetId: this.spreadsheetId,
-          requestBody: {
-            requests: [
-              { addSheet: { properties: { title: GoogleSheetsConsumoRepository.SHEET_NAME } } },
-            ],
-          },
-        });
-      }
-
-      const headerRes = await this.sheetsClient.spreadsheets.values.get({
-        spreadsheetId: this.spreadsheetId,
-        range: `${GoogleSheetsConsumoRepository.SHEET_NAME}!A1:J1`,
-      });
-      if (!headerRes.data.values || headerRes.data.values.length === 0) {
-        await this.sheetsClient.spreadsheets.values.append({
-          spreadsheetId: this.spreadsheetId,
-          range: `${GoogleSheetsConsumoRepository.SHEET_NAME}!A1`,
-          valueInputOption: "USER_ENTERED",
-          requestBody: {
-            values: [
-              [
-                "ID",
-                "Data",
-                "Tipo",
-                "Unidade",
-                "Consumo",
-                "Valor (R$)",
-                "Dias",
-                "Média Diária",
-                "Observação",
-                "Autor",
-              ],
-            ],
-          },
-        });
-      }
-
-      this.sheetEnsured = true;
-    } catch (error) {
-      console.warn("[GoogleSheetsConsumoRepository] Erro ao verificar aba:", error);
-    }
+    this.sheetEnsured = await ensureSheetsWithHeaders(this.sheetsClient, this.spreadsheetId, [
+      {
+        name: GoogleSheetsConsumoRepository.SHEET_NAME,
+        header: [
+          "ID",
+          "Data",
+          "Tipo",
+          "Unidade",
+          "Consumo",
+          "Valor (R$)",
+          "Dias",
+          "Média Diária",
+          "Observação",
+          "Autor",
+        ],
+      },
+    ]);
   }
 
   async getReadings(type?: UtilityType): Promise<UtilityReading[]> {
