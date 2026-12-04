@@ -1,6 +1,13 @@
 import { google, sheets_v4 } from "googleapis";
 import { Config, config as globalConfig } from "../../config/index.js";
+import { SefazParser } from "../sefazParser.js";
 import { CarroData, FuelRecord, FuelType, MaintenanceRecord, MaintenanceType } from "./types.js";
+
+function parseSheetNumber(val: unknown): number {
+  if (typeof val === "number") return isNaN(val) ? 0 : val;
+  if (val === null || val === undefined) return 0;
+  return SefazParser.parsePtBrNumber(String(val));
+}
 
 export interface ICarroRepository {
   getData(): Promise<CarroData>;
@@ -158,10 +165,12 @@ export class GoogleSheetsCarroRepository implements ICarroRepository {
         this.sheetsClient.spreadsheets.values.get({
           spreadsheetId: this.spreadsheetId,
           range: `${GoogleSheetsCarroRepository.FUEL_SHEET}!A2:J`,
+          valueRenderOption: "UNFORMATTED_VALUE",
         }),
         this.sheetsClient.spreadsheets.values.get({
           spreadsheetId: this.spreadsheetId,
           range: `${GoogleSheetsCarroRepository.MAINT_SHEET}!A2:G`,
+          valueRenderOption: "UNFORMATTED_VALUE",
         }),
       ]);
 
@@ -170,12 +179,12 @@ export class GoogleSheetsCarroRepository implements ICarroRepository {
         .map((row) => ({
           id: String(row[0]),
           date: String(row[1]),
-          km: Number(row[2]) || 0,
-          liters: Number(row[3]) || 0,
-          totalValue: Number(row[4]) || 0,
-          pricePerLiter: Number(row[5]) || 0,
+          km: parseSheetNumber(row[2]),
+          liters: parseSheetNumber(row[3]),
+          totalValue: parseSheetNumber(row[4]),
+          pricePerLiter: parseSheetNumber(row[5]),
           fuelType: (row[6] === "etanol" ? "etanol" : "gasolina") as FuelType,
-          kmPerLiter: row[7] ? Number(row[7]) : undefined,
+          kmPerLiter: row[7] !== undefined && row[7] !== "" ? parseSheetNumber(row[7]) : undefined,
           station: row[8] ? String(row[8]) : undefined,
           author: String(row[9] || "Usuário"),
         }));
@@ -185,9 +194,9 @@ export class GoogleSheetsCarroRepository implements ICarroRepository {
         .map((row) => ({
           id: String(row[0]),
           date: String(row[1]),
-          km: Number(row[2]) || 0,
+          km: parseSheetNumber(row[2]),
           type: (row[3] || "outro") as MaintenanceType,
-          totalValue: Number(row[4]) || 0,
+          totalValue: parseSheetNumber(row[4]),
           description: row[5] ? String(row[5]) : undefined,
           author: String(row[6] || "Usuário"),
         }));

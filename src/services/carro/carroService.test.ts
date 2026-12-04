@@ -139,7 +139,7 @@ describe("CarroService", () => {
             .mockResolvedValueOnce({
               data: {
                 values: [
-                  ["f1", "2026-12-01T10:00:00Z", "40000", "40", "240", "6", "gasolina", "", "Shell", "Albertto"],
+                  ["f1", "2026-12-01T10:00:00Z", 40000, "40,5", "243,00", "6,00", "gasolina", "12,5", "Shell", "Albertto"],
                 ],
               },
             })
@@ -171,6 +171,9 @@ describe("CarroService", () => {
     const data = await repo.getData();
     expect(data.fuelRecords).toHaveLength(1);
     expect(data.fuelRecords[0].km).toBe(40000);
+    expect(data.fuelRecords[0].liters).toBe(40.5);
+    expect(data.fuelRecords[0].totalValue).toBe(243);
+    expect(data.fuelRecords[0].kmPerLiter).toBe(12.5);
     expect(mockSheets.spreadsheets.values.append).toHaveBeenCalledTimes(1);
   });
 });
