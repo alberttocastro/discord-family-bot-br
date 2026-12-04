@@ -133,7 +133,9 @@ export function createHttpServer(
               router,
               data.options,
               undefined,
-              comprasService
+              comprasService,
+              undefined,
+              data.resolved
             );
             if (!commandResponse) {
               await webhookService.editOriginalResponse(appId, token, {
@@ -165,7 +167,9 @@ export function createHttpServer(
           router,
           data.options,
           undefined,
-          comprasService
+          comprasService,
+          undefined,
+          data.resolved
         );
         if (!commandResponse) {
           res.status(200).json({

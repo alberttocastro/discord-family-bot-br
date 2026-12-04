@@ -11,6 +11,7 @@ import { GoogleDriveService } from "../services/googleDriveService.js";
 import { ComprasService } from "../services/compras/comprasService.js";
 import { comprasCommand } from "./comprasCommand.js";
 import { nfceCommand } from "./nfceCommand.js";
+import { vagaCommand } from "./vagaCommand.js";
 import { calibragemCommand } from "./calibragemCommand.js";
 import { createInteractionResponder, validateSefazUrl } from "./interactionHelper.js";
 
@@ -189,6 +190,7 @@ export const commands: Command[] = [
   testarNotaCommand,
   nfceCommand,
   comprasCommand,
+  vagaCommand,
   calibragemCommand,
 ];
 
@@ -208,7 +210,8 @@ export async function executeCommandHttp(
   _options: Record<string, any> | any[] = {},
   parser?: SefazParser,
   comprasService?: ComprasService,
-  driveService?: GoogleDriveService
+  driveService?: GoogleDriveService,
+  resolved?: { attachments?: Record<string, any> }
 ): Promise<CommandHttpResponse | null> {
   const command = commands.find((cmd) => cmd.data.name === commandName);
   if (!command) {
@@ -286,6 +289,14 @@ export async function executeCommandHttp(
       getNumber: (name: string) => {
         const val = optionsMap.get(name);
         return typeof val === "number" ? val : val ? parseFloat(val) : null;
+      },
+      getAttachment: (name: string) => {
+        const val = optionsMap.get(name);
+        if (val && typeof val === "object" && "url" in val) return val;
+        if (typeof val === "string" && resolved?.attachments?.[val]) {
+          return resolved.attachments[val];
+        }
+        return null;
       },
       get: (name: string) => (optionsMap.has(name) ? { value: optionsMap.get(name) } : null),
     },
