@@ -39,6 +39,13 @@ const envSchema = z.object({
   GOOGLE_DRIVE_FOLDER_ID: optionalString,
   GOOGLE_SHEETS_SPREADSHEET_ID: optionalString,
   GOOGLE_COMPRAS_SPREADSHEET_ID: optionalString,
+
+  // Configurações do Módulo Carro (opcionais, com padrões sensatos)
+  CARRO_MODELO: optionalString,
+  CARRO_PSI_NORMAL_DIANTEIRO: optionalString,
+  CARRO_PSI_NORMAL_TRASEIRO: optionalString,
+  CARRO_PSI_CARREGADO_DIANTEIRO: optionalString,
+  CARRO_PSI_CARREGADO_TRASEIRO: optionalString,
 });
 
 export type Config = z.infer<typeof envSchema>;

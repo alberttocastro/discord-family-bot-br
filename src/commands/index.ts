@@ -12,6 +12,7 @@ import { ComprasService } from "../services/compras/comprasService.js";
 import { comprasCommand } from "./comprasCommand.js";
 import { nfceCommand } from "./nfceCommand.js";
 import { vagaCommand } from "./vagaCommand.js";
+import { calibragemCommand } from "./calibragemCommand.js";
 import { createInteractionResponder, validateSefazUrl } from "./interactionHelper.js";
 
 export interface CommandContext {
@@ -190,6 +191,7 @@ export const commands: Command[] = [
   nfceCommand,
   comprasCommand,
   vagaCommand,
+  calibragemCommand,
 ];
 
 export interface CommandHttpResponse {
