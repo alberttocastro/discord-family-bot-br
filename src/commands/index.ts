@@ -11,6 +11,7 @@ import { GoogleDriveService } from "../services/googleDriveService.js";
 import { ComprasService } from "../services/compras/comprasService.js";
 import { comprasCommand } from "./comprasCommand.js";
 import { nfceCommand } from "./nfceCommand.js";
+import { vagaCommand } from "./vagaCommand.js";
 import { createInteractionResponder, validateSefazUrl } from "./interactionHelper.js";
 
 export interface CommandContext {
@@ -188,6 +189,7 @@ export const commands: Command[] = [
   testarNotaCommand,
   nfceCommand,
   comprasCommand,
+  vagaCommand,
 ];
 
 export interface CommandHttpResponse {
@@ -284,6 +286,11 @@ export async function executeCommandHttp(
       getNumber: (name: string) => {
         const val = optionsMap.get(name);
         return typeof val === "number" ? val : val ? parseFloat(val) : null;
+      },
+      getAttachment: (name: string) => {
+        const val = optionsMap.get(name);
+        if (val && typeof val === "object" && "url" in val) return val;
+        return null;
       },
       get: (name: string) => (optionsMap.has(name) ? { value: optionsMap.get(name) } : null),
     },
