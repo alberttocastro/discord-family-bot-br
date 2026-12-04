@@ -1,5 +1,6 @@
-import { google, sheets_v4 } from "googleapis";
+import { sheets_v4 } from "googleapis";
 import { Config, config as globalConfig } from "../../config/index.js";
+import { createGoogleSheetsClient, ensureSheetsWithHeaders } from "../googleSheetsHelper.js";
 
 export interface ParkingSpot {
   local: string;
@@ -40,33 +41,8 @@ export class GoogleSheetsVagaRepository implements IVagaRepository {
   constructor(customConfig?: Config, customClient?: sheets_v4.Sheets) {
     this.config = customConfig || globalConfig;
     this.spreadsheetId = this.config.GOOGLE_SHEETS_SPREADSHEET_ID;
-
-    if (customClient) {
-      this.sheetsClient = customClient;
-    } else {
-      this.initializeClient();
-    }
-  }
-
-  private initializeClient(): void {
-    const email = this.config.GOOGLE_SERVICE_ACCOUNT_EMAIL;
-    const rawKey = this.config.GOOGLE_PRIVATE_KEY;
-
-    if (!email || !rawKey || !this.spreadsheetId) {
-      return;
-    }
-
-    try {
-      const privateKey = rawKey.replace(/\\n/g, "\n");
-      const auth = new google.auth.JWT({
-        email,
-        key: privateKey,
-        scopes: ["https://www.googleapis.com/auth/spreadsheets"],
-      });
-      this.sheetsClient = google.sheets({ version: "v4", auth });
-    } catch (error) {
-      console.error("[GoogleSheetsVagaRepository] Falha ao autenticar:", error);
-    }
+    this.sheetsClient =
+      customClient || createGoogleSheetsClient(this.config, this.spreadsheetId);
   }
 
   public isConfigured(): boolean {
@@ -75,45 +51,12 @@ export class GoogleSheetsVagaRepository implements IVagaRepository {
 
   private async ensureSheetExists(): Promise<void> {
     if (this.sheetEnsured || !this.sheetsClient || !this.spreadsheetId) return;
-
-    try {
-      const meta = await this.sheetsClient.spreadsheets.get({
-        spreadsheetId: this.spreadsheetId,
-      });
-      const titles = (meta.data.sheets || [])
-        .map((s) => s.properties?.title)
-        .filter((t): t is string => Boolean(t));
-
-      if (!titles.includes(GoogleSheetsVagaRepository.SHEET_NAME)) {
-        await this.sheetsClient.spreadsheets.batchUpdate({
-          spreadsheetId: this.spreadsheetId,
-          requestBody: {
-            requests: [
-              { addSheet: { properties: { title: GoogleSheetsVagaRepository.SHEET_NAME } } },
-            ],
-          },
-        });
-      }
-
-      const headerRes = await this.sheetsClient.spreadsheets.values.get({
-        spreadsheetId: this.spreadsheetId,
-        range: `${GoogleSheetsVagaRepository.SHEET_NAME}!A1:G1`,
-      });
-      if (!headerRes.data.values || headerRes.data.values.length === 0) {
-        await this.sheetsClient.spreadsheets.values.append({
-          spreadsheetId: this.spreadsheetId,
-          range: `${GoogleSheetsVagaRepository.SHEET_NAME}!A1`,
-          valueInputOption: "USER_ENTERED",
-          requestBody: {
-            values: [["Data/Hora", "Local", "Piso", "Setor", "Observação", "Foto URL", "Autor"]],
-          },
-        });
-      }
-
-      this.sheetEnsured = true;
-    } catch (error) {
-      console.warn("[GoogleSheetsVagaRepository] Erro ao verificar aba Vagas:", error);
-    }
+    this.sheetEnsured = await ensureSheetsWithHeaders(this.sheetsClient, this.spreadsheetId, [
+      {
+        name: GoogleSheetsVagaRepository.SHEET_NAME,
+        header: ["Data/Hora", "Local", "Piso", "Setor", "Observação", "Foto URL", "Autor"],
+      },
+    ]);
   }
 
   async saveLatest(spot: ParkingSpot): Promise<void> {

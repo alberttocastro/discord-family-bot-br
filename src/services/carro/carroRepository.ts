@@ -1,13 +1,11 @@
-import { google, sheets_v4 } from "googleapis";
+import { sheets_v4 } from "googleapis";
 import { Config, config as globalConfig } from "../../config/index.js";
-import { SefazParser } from "../sefazParser.js";
+import {
+  createGoogleSheetsClient,
+  ensureSheetsWithHeaders,
+  parseSheetNumber,
+} from "../googleSheetsHelper.js";
 import { CarroData, FuelRecord, FuelType, MaintenanceRecord, MaintenanceType } from "./types.js";
-
-function parseSheetNumber(val: unknown): number {
-  if (typeof val === "number") return isNaN(val) ? 0 : val;
-  if (val === null || val === undefined) return 0;
-  return SefazParser.parsePtBrNumber(String(val));
-}
 
 export interface ICarroRepository {
   getData(): Promise<CarroData>;
@@ -50,33 +48,8 @@ export class GoogleSheetsCarroRepository implements ICarroRepository {
   constructor(customConfig?: Config, customClient?: sheets_v4.Sheets) {
     this.config = customConfig || globalConfig;
     this.spreadsheetId = this.config.GOOGLE_SHEETS_SPREADSHEET_ID;
-
-    if (customClient) {
-      this.sheetsClient = customClient;
-    } else {
-      this.initializeClient();
-    }
-  }
-
-  private initializeClient(): void {
-    const email = this.config.GOOGLE_SERVICE_ACCOUNT_EMAIL;
-    const rawKey = this.config.GOOGLE_PRIVATE_KEY;
-
-    if (!email || !rawKey || !this.spreadsheetId) {
-      return;
-    }
-
-    try {
-      const privateKey = rawKey.replace(/\\n/g, "\n");
-      const auth = new google.auth.JWT({
-        email,
-        key: privateKey,
-        scopes: ["https://www.googleapis.com/auth/spreadsheets"],
-      });
-      this.sheetsClient = google.sheets({ version: "v4", auth });
-    } catch (error) {
-      console.error("[GoogleSheetsCarroRepository] Falha ao autenticar:", error);
-    }
+    this.sheetsClient =
+      customClient || createGoogleSheetsClient(this.config, this.spreadsheetId);
   }
 
   public isConfigured(): boolean {
@@ -85,73 +58,27 @@ export class GoogleSheetsCarroRepository implements ICarroRepository {
 
   private async ensureSheetsExist(): Promise<void> {
     if (this.sheetsEnsured || !this.sheetsClient || !this.spreadsheetId) return;
-
-    try {
-      const meta = await this.sheetsClient.spreadsheets.get({
-        spreadsheetId: this.spreadsheetId,
-      });
-      const existing = (meta.data.sheets || [])
-        .map((s) => s.properties?.title)
-        .filter((t): t is string => Boolean(t));
-
-      const required = [
-        GoogleSheetsCarroRepository.FUEL_SHEET,
-        GoogleSheetsCarroRepository.MAINT_SHEET,
-      ];
-      const missing = required.filter((title) => !existing.includes(title));
-
-      if (missing.length > 0) {
-        await this.sheetsClient.spreadsheets.batchUpdate({
-          spreadsheetId: this.spreadsheetId,
-          requestBody: {
-            requests: missing.map((title) => ({ addSheet: { properties: { title } } })),
-          },
-        });
-      }
-
-      await this.ensureHeader(GoogleSheetsCarroRepository.FUEL_SHEET, [
-        "ID",
-        "Data",
-        "KM",
-        "Litros",
-        "Valor Total",
-        "Preço/L",
-        "Combustível",
-        "km/L",
-        "Posto",
-        "Autor",
-      ]);
-
-      await this.ensureHeader(GoogleSheetsCarroRepository.MAINT_SHEET, [
-        "ID",
-        "Data",
-        "KM",
-        "Tipo",
-        "Valor Total",
-        "Descrição",
-        "Autor",
-      ]);
-
-      this.sheetsEnsured = true;
-    } catch (error) {
-      console.warn("[GoogleSheetsCarroRepository] Erro ao verificar abas do carro:", error);
-    }
-  }
-
-  private async ensureHeader(sheetName: string, header: string[]): Promise<void> {
-    if (!this.sheetsClient || !this.spreadsheetId) return;
-    const res = await this.sheetsClient.spreadsheets.values.get({
-      spreadsheetId: this.spreadsheetId,
-      range: `${sheetName}!A1:J1`,
-    });
-    if (!res.data.values || res.data.values.length === 0) {
-      await this.sheetsClient.spreadsheets.values.append({
-        spreadsheetId: this.spreadsheetId,
-        range: `${sheetName}!A1`,
-        valueInputOption: "USER_ENTERED",
-        requestBody: { values: [header] },
-      });
-    }
+    this.sheetsEnsured = await ensureSheetsWithHeaders(this.sheetsClient, this.spreadsheetId, [
+      {
+        name: GoogleSheetsCarroRepository.FUEL_SHEET,
+        header: [
+          "ID",
+          "Data",
+          "KM",
+          "Litros",
+          "Valor Total",
+          "Preço/L",
+          "Combustível",
+          "km/L",
+          "Posto",
+          "Autor",
+        ],
+      },
+      {
+        name: GoogleSheetsCarroRepository.MAINT_SHEET,
+        header: ["ID", "Data", "KM", "Tipo", "Valor Total", "Descrição", "Autor"],
+      },
+    ]);
   }
 
   async getData(): Promise<CarroData> {
