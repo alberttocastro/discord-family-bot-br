@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { MessageRouter } from "../routing/router.js";
+import { executeCommandHttp } from "./index.js";
 import { vagaCommand } from "./vagaCommand.js";
 import {
   GoogleSheetsVagaRepository,
@@ -111,5 +112,28 @@ describe("Comando /vaga", () => {
     expect(latest?.piso).toBe("E1");
     expect(latest?.setor).toBe("C3");
     expect(mockSheets.spreadsheets.values.append).toHaveBeenCalledTimes(1);
+  });
+
+  it("deve resolver anexo de foto a partir de data.resolved.attachments via executeCommandHttp", async () => {
+    const router = new MessageRouter();
+    const res = await executeCommandHttp(
+      "vaga",
+      router,
+      [
+        { name: "local", value: "Shopping Salvador" },
+        { name: "foto", value: "att-999" },
+      ],
+      undefined,
+      undefined,
+      undefined,
+      {
+        attachments: {
+          "att-999": { url: "https://cdn.discordapp.com/attachments/1/2/pilar.jpg" },
+        },
+      }
+    );
+
+    expect(res?.embeds?.length).toBe(1);
+    expect(res?.embeds?.[0].image?.url).toBe("https://cdn.discordapp.com/attachments/1/2/pilar.jpg");
   });
 });
