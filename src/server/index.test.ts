@@ -239,6 +239,21 @@ describe("HTTP Server (100% HTTP / Serverless / Probes)", () => {
       expect(typeof response.body.alertsCount).toBe("number");
       expect(Array.isArray(response.body.alerts)).toBe(true);
     });
+
+    it("deve avaliar lembretes de saúde em POST /api/cron/saude-lembretes", async () => {
+      const router = new MessageRouter();
+      const app = createHttpServer(router, mockConfig);
+
+      const response = await request(app)
+        .post("/api/cron/saude-lembretes")
+        .set("Authorization", "Bearer test-secret");
+
+      expect(response.status).toBe(200);
+      expect(response.body.success).toBe(true);
+      expect(response.body.job).toBe("saude-lembretes");
+      expect(typeof response.body.remindersCount).toBe("number");
+      expect(Array.isArray(response.body.reminders)).toBe(true);
+    });
   });
 
   describe("Interactions Type 3 (Discord Components: Botões e Select Menus)", () => {

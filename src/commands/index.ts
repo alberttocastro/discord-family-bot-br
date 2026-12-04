@@ -15,6 +15,7 @@ import { carroCommand } from "./carroCommand.js";
 import { vagaCommand } from "./vagaCommand.js";
 import { calibragemCommand } from "./calibragemCommand.js";
 import { consumoCommand } from "./consumoCommand.js";
+import { saudeCommand } from "./saudeCommand.js";
 import { createInteractionResponder, validateSefazUrl } from "./interactionHelper.js";
 
 export interface CommandContext {
@@ -196,6 +197,7 @@ export const commands: Command[] = [
   vagaCommand,
   calibragemCommand,
   consumoCommand,
+  saudeCommand,
 ];
 
 export interface CommandHttpResponse {

@@ -9,6 +9,7 @@ import { verifyDiscordSignature } from "./discordSecurity.js";
 import { DiscordWebhookService } from "../services/discordWebhookService.js";
 import { ComprasService } from "../services/compras/comprasService.js";
 import { CarroService } from "../services/carro/carroService.js";
+import { SaudeService } from "../services/saude/saudeService.js";
 
 // Extende a tipagem de Request para carregar o buffer bruto do corpo
 interface AuthenticatedRequest extends Request {
@@ -447,6 +448,19 @@ export function createHttpServer(
         currentKm: result.currentKm,
         alertsCount: result.alerts.length,
         alerts: result.alerts,
+        triggeredAt: new Date().toISOString(),
+      });
+      return;
+    }
+
+    if (job === "saude-lembretes") {
+      const saudeService = new SaudeService();
+      const reminders = await saudeService.evaluateUpcomingReminders();
+      res.status(200).json({
+        success: true,
+        job,
+        remindersCount: reminders.length,
+        reminders,
         triggeredAt: new Date().toISOString(),
       });
       return;
