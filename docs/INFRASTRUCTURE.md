@@ -97,9 +97,9 @@ Configurada em `src/server/index.ts` e iniciada por `src/index.ts`, expondo os s
 | `/api/cron/:job` | `POST` | Disparo de rotinas agendadas | Cabeçalho `Authorization: Bearer <CRON_SECRET>` |
 | `/healthz`, `/live` | `GET` | Verificação de saúde (*liveness*) | Pública (retorna `uptime` e status `alive`) |
 | `/ready` | `GET` | Verificação de prontidão (*readiness*) | Pública (status `ready` em modo `http-serverless`) |
-| `/api/commands/:name` | `POST` | Execução direta de comandos via HTTP | Uso administrativo / testes |
-| `/api/channels/messages` | `POST` | Simulação/envio de mensagens para roteamento de canais | Uso administrativo / testes |
-| `/api/compras/*` | `GET`/`POST`/`DELETE` | APIs REST da Lista de Compras | Uso interno / integrações |
+| `/api/commands/:name` | `POST` | Execução direta de comandos via HTTP | Cabeçalho `Authorization: Bearer <API_SECRET \| CRON_SECRET>` (em produção) |
+| `/api/channels/messages` | `POST` | Simulação/envio de mensagens para roteamento de canais | Cabeçalho `Authorization: Bearer <API_SECRET \| CRON_SECRET>` (em produção) |
+| `/api/compras/*` | `GET`/`POST`/`DELETE` | APIs REST da Lista de Compras | Cabeçalho `Authorization: Bearer <API_SECRET \| CRON_SECRET>` (em produção) |
 
 ---
 
@@ -131,11 +131,18 @@ De acordo com o `package.json`, a aplicação é um projeto **Node.js (`>=20.0.0
 
 ## 🔒 Camadas de Segurança
 
+> Para detalhes técnicos das alterações implementadas no código da aplicação (`src/server/index.ts`, `src/config/index.ts`, `src/index.ts` e testes), consulte [docs/SECURITY_HARDENING.md](SECURITY_HARDENING.md).
+
 1. **Isolamento de Rede**: Sem exposição direta da porta `8080` ou IP da VM para a internet pública.
-2. **TLS na Borda**: Todo tráfego externo trafega criptografado via HTTPS até a Cloudflare e segue pelo túnel criptografado até a VM.
-3. **Validação de Assinatura do Discord**: O middleware em `src/server/index.ts` preserva o `rawBody` e valida a assinatura Ed25519 usando `DISCORD_PUBLIC_KEY` (obrigatório em produção).
-4. **Proteção de Endpoints Cron**: Chamadas a `/api/cron/:job` exigem o token configurado em `CRON_SECRET`.
-5. **Hardening HTTP**: A aplicação utiliza `helmet` e `cors` no servidor Express, além de rodar em contêiner com usuário sem privilégios (`appuser` no `Dockerfile`).
+2. **TLS na Borda**: Todo tráfego externo trafega criptografado via HTTPS até a Cloudflare (`bot.alberttocastro.dev`) e segue pelo túnel criptografado (`1b1bf1d1-9f5a-46b5-97ae-e5321150ea28`) até a VM.
+3. **WAF Customizado na Borda (Cloudflare Free)**: Lista branca estrita em `bot.alberttocastro.dev` que bloqueia com `HTTP 403` na borda da Cloudflare qualquer requisição fora de:
+   - `POST /api/interactions` contendo obrigatoriamente `x-signature-ed25519` e `x-signature-timestamp`;
+   - `/api/cron/*`, `/api/commands/*`, `/api/channels/*` e `/api/compras/*` contendo `Authorization: Bearer ...`;
+   - `GET /healthz`, `/live` e `/ready`.
+4. **Rate Limiting na Borda (Cloudflare Free)**: Limite de 20 requisições por 10 segundos por IP em `bot.alberttocastro.dev` para impedir sobrecarga da VM `e2-micro` e proteger a franquia gratuita de saída (*egress*) do GCP.
+5. **Validação de Assinatura do Discord**: O middleware em `src/server/index.ts` preserva o `rawBody` (limitado a `100kb`) e exige assinatura Ed25519 válida usando `DISCORD_PUBLIC_KEY` (obrigatório / *fail-closed* em produção).
+6. **Proteção de Endpoints `/api/*` e Cron**: Em produção (`NODE_ENV=production`), chamadas a `/api/cron/:job`, `/api/commands/*`, `/api/channels/*` e `/api/compras/*` exigem validação *timing-safe* do token `API_SECRET` (ou `CRON_SECRET`).
+7. **Hardening HTTP**: A aplicação utiliza `helmet`, `cors` e `trust proxy` restrito a `loopback`, além de rodar em contêiner com usuário sem privilégios (`appuser` no `Dockerfile`).
 
 ---
 

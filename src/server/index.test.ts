@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import request from "supertest";
 import { createHttpServer } from "./index.js";
 import { Config } from "../config/index.js";
@@ -409,7 +409,86 @@ describe("HTTP Server (100% HTTP / Serverless / Probes)", () => {
 
       // Verifica que lista ativa agora é null
       const listActiveGet2 = await request(app).get("/api/compras/lists/active");
+      expect(listActiveGet2.status).toBe(200);
       expect(listActiveGet2.body.activeList).toBeNull();
+    });
+  });
+
+  describe("Blindagem de Segurança em Produção (Hardening)", () => {
+    it("deve bloquear /api/interactions em produção se DISCORD_PUBLIC_KEY não estiver configurada", async () => {
+      const router = new MessageRouter();
+      const prodConfigWithoutKey: Config = {
+        NODE_ENV: "production",
+        PORT: 8080,
+        CRON_SECRET: "prod-secret",
+      };
+      const app = createHttpServer(router, prodConfigWithoutKey);
+
+      const response = await request(app)
+        .post("/api/interactions")
+        .send({ type: 1 });
+
+      expect(response.status).toBe(503);
+    });
+
+    it("deve exigir Bearer token (CRON_SECRET ou API_SECRET) nas rotas /api/commands, /api/channels e /api/compras em produção", async () => {
+      const router = new MessageRouter();
+      const prodConfig: Config = {
+        NODE_ENV: "production",
+        PORT: 8080,
+        CRON_SECRET: "prod-cron-secret",
+      };
+      const app = createHttpServer(router, prodConfig);
+
+      // Sem token -> 401
+      const unauthCmd = await request(app).post("/api/commands/ping");
+      expect(unauthCmd.status).toBe(401);
+
+      const unauthChannel = await request(app)
+        .post("/api/channels/messages")
+        .send({ content: "teste" });
+      expect(unauthChannel.status).toBe(401);
+
+      const unauthCompras = await request(app).get("/api/compras/stage");
+      expect(unauthCompras.status).toBe(401);
+
+      // Com token válido -> 200
+      const authCmd = await request(app)
+        .post("/api/commands/ping")
+        .set("Authorization", "Bearer prod-cron-secret");
+      expect(authCmd.status).toBe(200);
+
+      const authCompras = await request(app)
+        .get("/api/compras/stage")
+        .set("Authorization", "Bearer prod-cron-secret");
+      expect(authCompras.status).toBe(200);
+    });
+
+    it("deve falhar fechado (503) em produção se nenhum segredo (CRON_SECRET/API_SECRET) estiver definido", async () => {
+      const router = new MessageRouter();
+      const prodNoSecret: Config = {
+        NODE_ENV: "production",
+        PORT: 8080,
+      };
+      const app = createHttpServer(router, prodNoSecret);
+
+      const cronResp = await request(app).post("/api/cron/alerta-boletos");
+      expect(cronResp.status).toBe(503);
+
+      const cmdResp = await request(app).post("/api/commands/ping");
+      expect(cmdResp.status).toBe(503);
+    });
+
+    it("deve rejeitar payloads JSON acima de 100kb com HTTP 413", async () => {
+      const router = new MessageRouter();
+      const app = createHttpServer(router, mockConfig);
+      const hugeText = "a".repeat(120 * 1024);
+
+      const response = await request(app)
+        .post("/api/channels/messages")
+        .send({ content: hugeText });
+
+      expect(response.status).toBe(413);
     });
   });
 });

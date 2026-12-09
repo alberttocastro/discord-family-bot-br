@@ -1,4 +1,5 @@
-import express, { Express, Request, Response } from "express";
+import { timingSafeEqual } from "node:crypto";
+import express, { Express, NextFunction, Request, Response } from "express";
 import helmet from "helmet";
 import cors from "cors";
 import { Client } from "discord.js";
@@ -14,6 +15,19 @@ import { SaudeService } from "../services/saude/saudeService.js";
 // Extende a tipagem de Request para carregar o buffer bruto do corpo
 interface AuthenticatedRequest extends Request {
   rawBody?: Buffer;
+}
+
+function isValidBearerToken(authHeader: string | undefined, expectedSecret: string): boolean {
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    return false;
+  }
+  const provided = authHeader.slice("Bearer ".length).trim();
+  const providedBuf = Buffer.from(provided, "utf8");
+  const expectedBuf = Buffer.from(expectedSecret, "utf8");
+  if (providedBuf.length !== expectedBuf.length) {
+    return false;
+  }
+  return timingSafeEqual(providedBuf, expectedBuf);
 }
 
 export function createHttpServer(
@@ -33,17 +47,62 @@ export function createHttpServer(
 
   const client = routerOrClient instanceof MessageRouter ? undefined : (routerOrClient as Client);
 
+  app.set("trust proxy", "loopback");
   app.use(helmet());
   app.use(cors());
 
-  // Captura o rawBody para permitir validação da assinatura Ed25519 do Discord
+  // Captura o rawBody para permitir validação da assinatura Ed25519 do Discord e limita payload a 100kb
   app.use(
     express.json({
+      limit: "100kb",
       verify: (req: AuthenticatedRequest, _res: Response, buf: Buffer) => {
         req.rawBody = buf;
       },
     })
   );
+
+  // Middleware de autenticação para endpoints administrativos (/api/commands, /api/channels, /api/compras)
+  const requireAdminApiAuth = (req: Request, res: Response, next: NextFunction) => {
+    const secret =
+      config.API_SECRET || (config.NODE_ENV === "production" ? config.CRON_SECRET : undefined);
+
+    if (!secret) {
+      if (config.NODE_ENV === "production") {
+        res.status(503).json({ error: "API authentication secret not configured" });
+        return;
+      }
+      next();
+      return;
+    }
+
+    if (!isValidBearerToken(req.headers.authorization, secret)) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+
+    next();
+  };
+
+  // Middleware de autenticação para endpoints de agendamento (/api/cron/:job)
+  const requireCronAuth = (req: Request, res: Response, next: NextFunction) => {
+    const secret = config.CRON_SECRET || config.API_SECRET;
+
+    if (!secret) {
+      if (config.NODE_ENV === "production") {
+        res.status(503).json({ error: "CRON_SECRET not configured" });
+        return;
+      }
+      next();
+      return;
+    }
+
+    if (!isValidBearerToken(req.headers.authorization, secret)) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+
+    next();
+  };
 
   // Liveness probe (Cloud Run)
   app.get(["/healthz", "/live"], (_req: Request, res: Response) => {
@@ -86,11 +145,20 @@ export function createHttpServer(
     const signature = req.headers["x-signature-ed25519"] as string;
     const timestamp = req.headers["x-signature-timestamp"] as string;
 
+    // Em produção, DISCORD_PUBLIC_KEY é obrigatória (fail-closed)
+    if (config.NODE_ENV === "production" && !config.DISCORD_PUBLIC_KEY) {
+      res.status(503).json({ error: "DISCORD_PUBLIC_KEY not configured" });
+      return;
+    }
+
     // Se DISCORD_PUBLIC_KEY estiver configurada, valida a assinatura criptográfica
     if (config.DISCORD_PUBLIC_KEY) {
-      const rawBody = req.rawBody || Buffer.from(JSON.stringify(req.body));
+      if (!req.rawBody) {
+        res.status(401).send("Invalid request signature");
+        return;
+      }
       const isValid = verifyDiscordSignature(
-        rawBody,
+        req.rawBody,
         signature,
         timestamp,
         config.DISCORD_PUBLIC_KEY
@@ -359,7 +427,7 @@ export function createHttpServer(
   // =========================================================================
   // 2. Endpoint de Teste Direto de Slash Commands via HTTP (ex: POST /api/commands/ping)
   // =========================================================================
-  app.post("/api/commands/:name", async (req: Request, res: Response) => {
+  app.post("/api/commands/:name", requireAdminApiAuth, async (req: Request, res: Response) => {
     const { name } = req.params;
     const options = req.body || {};
 
@@ -420,22 +488,13 @@ export function createHttpServer(
     });
   };
 
-  app.post("/api/channels/:channel/messages", handleChannelMessage);
-  app.post("/api/channels/messages", handleChannelMessage);
+  app.post("/api/channels/:channel/messages", requireAdminApiAuth, handleChannelMessage);
+  app.post("/api/channels/messages", requireAdminApiAuth, handleChannelMessage);
 
   // =========================================================================
   // 4. Endpoint para Cron Triggers (Google Cloud Scheduler)
   // =========================================================================
-  app.post("/api/cron/:job", async (req: Request, res: Response) => {
-    const authHeader = req.headers.authorization;
-    if (config.CRON_SECRET) {
-      const expected = `Bearer ${config.CRON_SECRET}`;
-      if (authHeader !== expected) {
-        res.status(401).json({ error: "Unauthorized" });
-        return;
-      }
-    }
-
+  app.post("/api/cron/:job", requireCronAuth, async (req: Request, res: Response) => {
     const { job } = req.params;
     console.log(`[CloudScheduler] Trigger recebido para o job: ${job}`);
 
@@ -476,6 +535,8 @@ export function createHttpServer(
   // =========================================================================
   // 5. Endpoints REST da Lista de Compras (Stage, Lista Ativa, Check, Finish)
   // =========================================================================
+  app.use("/api/compras", requireAdminApiAuth);
+
   app.get("/api/compras/stage", async (_req: Request, res: Response) => {
     const stage = await comprasService.getStage();
     res.status(200).json({ success: true, count: stage.length, stage });

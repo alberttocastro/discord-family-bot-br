@@ -14,6 +14,14 @@ async function main() {
   console.log(`🌐 Porta HTTP: ${config.PORT}`);
   console.log(`⚡ Modo Socket: DESATIVADO (Operando exclusivamente via HTTP)`);
   console.log(`☁️ Google Drive/Sheets: ${config.GOOGLE_SERVICE_ACCOUNT_EMAIL ? "Configurado" : "Não configurado (modo offline/simulado)"}`);
+  if (config.NODE_ENV === "production") {
+    if (!config.DISCORD_PUBLIC_KEY) {
+      console.warn("⚠️ [Segurança] DISCORD_PUBLIC_KEY não configurada! /api/interactions bloqueará requisições em produção.");
+    }
+    if (!config.CRON_SECRET && !config.API_SECRET) {
+      console.warn("⚠️ [Segurança] CRON_SECRET/API_SECRET não configurados! Rotas /api/* bloquearão requisições em produção.");
+    }
+  }
   console.log("--------------------------------------------------");
 
   // 1. Inicializar Serviços de Domínio

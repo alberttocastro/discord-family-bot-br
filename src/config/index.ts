@@ -30,8 +30,9 @@ const envSchema = z.object({
   CHANNEL_CARRO_ID: optionalString,
   FORUM_VIAGENS_ID: optionalString,
 
-  // Google Cloud Run & Scheduling Secret (para proteger endpoints de cron)
+  // Google Cloud Run & Scheduling Secret (para proteger endpoints de cron e APIs internas)
   CRON_SECRET: optionalString,
+  API_SECRET: optionalString,
 
   // Google Drive & Sheets Integration (opcionais: permite operar em modo offline/simulado)
   GOOGLE_SERVICE_ACCOUNT_EMAIL: optionalString,
