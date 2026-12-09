@@ -163,3 +163,23 @@ De acordo com o `package.json`, a aplicação é um projeto **Node.js (`>=20.0.0
    Deve retornar `HTTP/2 200` com `{"status":"alive",...}`.
 4. **Persistência após Reinicialização**:
    - Configure tanto o serviço `cloudflared` quanto o serviço/contêiner do bot (`--restart unless-stopped` no Docker ou `systemd`) para iniciar automaticamente caso a VM do GCP seja reiniciada.
+
+---
+
+## 💰 Análise de Custos e Proteção Financeira
+
+### 1. Cloudflare (Plano `Free Website`)
+- **Custo:** **R\$ 0,00/mês** (sem cobrança por requisição, bloqueio de WAF, túnel ou banda).
+- **Recursos ativos:** DNS (`CNAME` proxied), SSL/TLS na borda, Cloudflare Tunnel, DDoS, 1 regra de WAF Customizado (lista branca) e 1 regra de Rate Limiting (`20 req / 10s` por IP).
+- **Observação:** Custos só ocorreriam em caso de upgrade manual de plano ou contratação explícita de add-ons pagos.
+
+### 2. Google Cloud Platform (`e2-micro` Always Free em `us-central1`)
+- **CPU, RAM, Disco (`pd-standard` <= 30 GB), IP Externo e Networking:** **R\$ 0,00/mês** dentro dos descontos automáticos do *Always Free*. Como a VM tem recursos fixos, picos de acesso não geram escalonamento nem cobrança extra de CPU/memória.
+- **Tráfego de saída via *Carrier Peering* (`Network Data Transfer Out via Carrier Peering Network - Americas Based`):**
+  - Esse SKU não é coberto pelo crédito de 1 GB/mês de internet padrão e tem tarifa observada em torno de **R\$ 0,53/GiB** (referência: faturamento de dez/2026).
+  - **Baseline ocioso (`cloudflared` + sistema):** ~`0,65 GiB/mês` → **~R\$ 0,35/mês**.
+  - **Uso diário familiar (~200 chamadas/dia):** ~`0,12` a `0,30 GiB/mês` extras → **~R\$ 0,40 a R\$ 0,60/mês** no total.
+  - **Pior caso contínuo no teto do Rate Limit (`20 req / 10s` = 5,18 milhões req/mês):**
+    - Bloqueadas pelo WAF na borda: **R\$ 0,00 extras** (0 bytes chegam à VM).
+    - Respostas curtas na VM (~500 bytes, ex.: `/healthz` ou `401`): `~2,4 GiB/mês` → **~R\$ 1,30/mês**.
+    - Respostas JSON médias de `5 KB`: `~24 GiB/mês` → **~R\$ 12,80/mês**.
