@@ -1,0 +1,116 @@
+================================================================================
+CHANGELOG - discord-family-bot-br
+================================================================================
+Histórico consolidado de todas as funcionalidades, comandos, integrações,
+endpoints e melhorias de segurança adicionados ao projeto até o momento.
+
+--------------------------------------------------------------------------------
+[2026-12-08 / 2026-12-09] Segurança, Hardening HTTP, Cloudflare e Custos
+--------------------------------------------------------------------------------
+- Hardening do Servidor HTTP (src/server/index.ts, src/config/index.ts, src/index.ts):
+  * Modo fail-closed em produção: POST /api/interactions exige DISCORD_PUBLIC_KEY
+    (retorna HTTP 503 se ausente) e exige req.rawBody para assinatura Ed25519.
+  * Autenticação Bearer timing-safe (crypto.timingSafeEqual) obrigatória em
+    produção nas rotas /api/commands/*, /api/channels/*, /api/compras/* e
+    /api/cron/:job via API_SECRET ou fallback para CRON_SECRET (503 se ausente).
+  * Limite de payload JSON em 100kb (retorna HTTP 413 acima disso).
+  * Configuração de app.set("trust proxy", "loopback") para o túnel local.
+  * Avisos de boot em produção caso faltem chaves de segurança no .env.
+  * Novos testes automatizados de hardening em src/server/index.test.ts.
+- Proteção na Borda (Cloudflare Free) & Documentação:
+  * DNS CNAME proxied (bot.alberttocastro.dev) apontando para o Cloudflare Tunnel.
+  * WAF Customizado (lista branca estrita de rotas e cabeçalhos Ed25519/Bearer).
+  * Rate Limiting de 20 requisições por 10 segundos por IP na borda.
+  * Criado docs/SECURITY_HARDENING.md e atualizado docs/INFRASTRUCTURE.md com
+    análise real de custos (GCP Always Free e2-micro + Cloudflare Free).
+
+--------------------------------------------------------------------------------
+[Módulo Saúde] /saude + Drive + Calendar + Sheets + Cron
+--------------------------------------------------------------------------------
+- Slash Command /saude (src/commands/saudeCommand.ts):
+  * Gestão de documentos, consultas e lembretes de saúde da família.
+  * Integração com Google Drive (src/services/saude/saudeDriveService.ts) com
+    limite de tamanho de download.
+  * Integração com Google Calendar (src/services/googleCalendarService.ts) e
+    Google Sheets (src/services/saude/saudeRepository.ts).
+  * Correção de fuso horário (-03:00) em parseHealthDate.
+- Endpoint Cron POST /api/cron/saude-lembretes para avaliação de lembretes.
+
+--------------------------------------------------------------------------------
+[Módulo Consumo] /consumo (Luz e Água)
+--------------------------------------------------------------------------------
+- Slash Command /consumo (src/commands/consumoCommand.ts):
+  * Registro e acompanhamento de medições de energia elétrica (luz) e água.
+  * Cálculo de média diária e alertas automáticos de anomalia de consumo
+    (src/services/consumo/consumoService.ts).
+  * Persistência em Google Sheets (src/services/consumo/consumoRepository.ts).
+- Refatoração: extração de src/services/googleSheetsHelper.ts compartilhado
+  entre os módulos de Consumo, Carro e Vaga.
+
+--------------------------------------------------------------------------------
+[Módulo Carro & Mobilidade] /carro, /vaga e /calibragem
+--------------------------------------------------------------------------------
+- Slash Command /carro (src/commands/carroCommand.ts):
+  * Subcomandos para abastecimento (cálculo de consumo km/L), registro de
+    manutenção, custo por km rodado e controle de revisões preventivas
+    (src/services/carro/carroService.ts e carroRepository.ts).
+  * Endpoint Cron POST /api/cron/carro-manutencao para alertas preventivos.
+  * Suporte a números pt-BR com UNFORMATTED_VALUE na leitura do Sheets.
+- Slash Command /vaga (src/commands/vagaCommand.ts):
+  * Registro do local/número da vaga de estacionamento com suporte a anexo de
+    foto (resolvido via data.resolved.attachments em /api/interactions) e
+    persistência no Google Sheets (src/services/vaga/vagaRepository.ts).
+- Slash Command /calibragem (src/commands/calibragemCommand.ts):
+  * Consulta rápida da tabela de calibragem (PSI) normal e carregado,
+    configurável por variáveis CARRO_MODELO e CARRO_PSI_* no .env.
+
+--------------------------------------------------------------------------------
+[Módulo Notas Fiscais / SEFAZ] /nfce, /testar-nota e Handler de Canal
+--------------------------------------------------------------------------------
+- Parser SEFAZ / NFC-e (src/services/sefazParser.ts):
+  * Scraping e extração de itens, valores, estabelecimento e data de links NFC-e.
+  * Consolidação de itens duplicados escaneados separadamente no caixa.
+  * Sanitização de HTML, detecção de páginas com CAPTCHA, validação de domínios
+    SEFAZ contra SSRF e respeito aos limites de campos de embeds do Discord.
+- Slash Command /nfce (src/commands/nfceCommand.ts) e /testar-nota (dry-run).
+- Handler NotasFiscaisHandler (src/handlers/domain/notasFiscaisHandler.ts).
+- Integração Google Drive & Sheets (src/services/googleDriveService.ts):
+  * Criação automática da aba "Notas Fiscais" no Sheets com cache sheetEnsured.
+  * Salvamento do comprovante em Markdown no Google Drive.
+
+--------------------------------------------------------------------------------
+[Módulo Lista de Compras] /compras, Handler, Botões e API REST
+--------------------------------------------------------------------------------
+- Slash Command /compras (src/commands/comprasCommand.ts):
+  * Gerenciamento de Stage (itens pendentes) e Lista Ativa de compras.
+- Interações Tipo 3 no Discord (Buttons e Select Menus em /api/interactions):
+  * Criação de lista a partir do Stage (shopping_create_all), limpeza do Stage
+    (shopping_stage_clear), marcação de itens (shopping_check_item), menu e
+    finalização (shopping_finish_menu, shopping_finish_keep,
+    shopping_finish_new, shopping_finish_stage) e atualização
+    (shopping_refresh_list).
+- Handler ComprasHandler (src/handlers/domain/comprasHandler.ts).
+- Serviço e Repositórios (src/services/compras/comprasService.ts,
+  comprasRepository.ts, googleSheetsComprasRepository.ts).
+- Endpoints REST em /api/compras/* (stage, lists, active/check, active/finish).
+
+--------------------------------------------------------------------------------
+[Arquitetura Base, HTTP-First & Infraestrutura]
+--------------------------------------------------------------------------------
+- Arquitetura 100% HTTP / Zero Socket:
+  * Servidor Express (src/server/index.ts) com helmet, cors e probes
+    /healthz, /live e /ready.
+  * Webhook oficial POST /api/interactions com validação criptográfica Ed25519
+    (src/server/discordSecurity.ts) e respostas diferidas (Type 5 DEFERRED +
+    edição via src/services/discordWebhookService.ts) para evitar timeout de 3s.
+  * Endpoints de execução e simulação: POST /api/commands/:name,
+    POST /api/channels/messages e POST /api/cron/:job.
+- Comandos Base (/ping e /status em src/commands/index.ts) e script de registro
+  de Slash Commands (src/scripts/deployCommands.ts).
+- Roteador Desacoplado (MessageRouter em src/routing/router.ts) com isolamento
+  de falhas e handlers iniciais (GeneralHelperHandler e FinanceiroHandler).
+- Validação tipada de ambiente com Zod (src/config/index.ts).
+- Build ultrarrápido com esbuild (dist/index.js), scripts de PM2
+  (deploy:prod, pm2:start/reload/stop/logs), Dockerfile multi-stage,
+  workflow de deploy automático via GitHub Actions e suíte de testes Vitest.
+================================================================================
